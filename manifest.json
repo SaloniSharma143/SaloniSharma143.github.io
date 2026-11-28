@@ -1,11 +1,11 @@
 {
-    "name": "saloni",
-    "short_name": "saloni",
+    "name": "Saloni ❤️",
+    "short_name": "Saloni ❤️",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FBF6EE",
+    "theme_color": "#FBF6EE",
+    "description": "Made with love for Saloni.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

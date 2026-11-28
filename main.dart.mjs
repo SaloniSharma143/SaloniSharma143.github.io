@@ -1,12 +1,59 @@
+// Compiles a dart2wasm-generated main module from `source` which can then
+// instantiatable via the `instantiate` method.
+//
+// `source` needs to be a `Response` object (or promise thereof) e.g. created
+// via the `fetch()` JS API.
+export async function compileStreaming(source) {
+  const builtins = {builtins: ['js-string']};
+  return new CompiledApp(
+      await WebAssembly.compileStreaming(source, builtins), builtins);
+}
 
-// `modulePromise` is a promise to the `WebAssembly.module` object to be
-//   instantiated.
-// `importObjectPromise` is a promise to an object that contains any additional
-//   imports needed by the module that aren't provided by the standard runtime.
-//   The fields on this object will be merged into the importObject with which
-//   the module will be instantiated.
-// This function returns a promise to the instantiated module.
-export const instantiate = async (modulePromise, importObjectPromise) => {
+// Compiles a dart2wasm-generated wasm modules from `bytes` which is then
+// instantiatable via the `instantiate` method.
+export async function compile(bytes) {
+  const builtins = {builtins: ['js-string']};
+  return new CompiledApp(await WebAssembly.compile(bytes, builtins), builtins);
+}
+
+// DEPRECATED: Please use `compile` or `compileStreaming` to get a compiled app,
+// use `instantiate` method to get an instantiated app and then call
+// `invokeMain` to invoke the main function.
+export async function instantiate(modulePromise, importObjectPromise) {
+  var moduleOrCompiledApp = await modulePromise;
+  if (!(moduleOrCompiledApp instanceof CompiledApp)) {
+    moduleOrCompiledApp = new CompiledApp(moduleOrCompiledApp);
+  }
+  const instantiatedApp = await moduleOrCompiledApp.instantiate(await importObjectPromise);
+  return instantiatedApp.instantiatedModule;
+}
+
+// DEPRECATED: Please use `compile` or `compileStreaming` to get a compiled app,
+// use `instantiate` method to get an instantiated app and then call
+// `invokeMain` to invoke the main function.
+export const invoke = (moduleInstance, ...args) => {
+  moduleInstance.exports.$invokeMain(args);
+}
+
+class CompiledApp {
+  constructor(module, builtins) {
+    this.module = module;
+    this.builtins = builtins;
+  }
+
+  // The second argument is an options object containing:
+  // `loadDeferredWasm` is a JS function that takes a module name matching a
+  //   wasm file produced by the dart2wasm compiler and returns the bytes to
+  //   load the module. These bytes can be in either a format supported by
+  //   `WebAssembly.compile` or `WebAssembly.compileStreaming`.
+  // `loadDynamicModule` is a JS function that takes two string names matching,
+  //   in order, a wasm file produced by the dart2wasm compiler during dynamic
+  //   module compilation and a corresponding js file produced by the same
+  //   compilation. It should return a JS Array containing 2 elements. The first
+  //   should be the bytes for the wasm module in a format supported by
+  //   `WebAssembly.compile` or `WebAssembly.compileStreaming`. The second
+  //   should be the result of using the JS 'import' API on the js file path.
+  async instantiate(additionalImports, {loadDeferredWasm, loadDynamicModule} = {}) {
     let dartInstance;
 
     // Prints to the console
@@ -24,20 +71,7 @@ export const instantiate = async (modulePromise, importObjectPromise) => {
         return;
       }
 
-      throw "Unable to print message: " + js;
-    }
-
-    // Converts a Dart List to a JS array. Any Dart objects will be converted, but
-    // this will be cheap for JSValues.
-    function arrayFromDartList(constructor, list) {
-      const exports = dartInstance.exports;
-      const read = exports.$listRead;
-      const length = exports.$listLength(list);
-      const array = new constructor(length);
-      for (let i = 0; i < length; i++) {
-        array[i] = read(list, i);
-      }
-      return array;
+      throw "Unable to print message: " + value;
     }
 
     // A special symbol attached to functions that wrap Dart functions.
@@ -51,602 +85,719 @@ export const instantiate = async (modulePromise, importObjectPromise) => {
 
     // Imports
     const dart2wasm = {
-
-_1: (x0,x1,x2) => x0.set(x1,x2),
-_2: (x0,x1,x2) => x0.set(x1,x2),
-_6: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._6(f,arguments.length,x0) }),
-_7: x0 => new window.FinalizationRegistry(x0),
-_8: (x0,x1,x2,x3) => x0.register(x1,x2,x3),
-_9: (x0,x1) => x0.unregister(x1),
-_10: (x0,x1,x2) => x0.slice(x1,x2),
-_11: (x0,x1) => x0.decode(x1),
-_12: (x0,x1) => x0.segment(x1),
-_13: () => new TextDecoder(),
-_14: x0 => x0.buffer,
-_15: x0 => x0.wasmMemory,
-_16: () => globalThis.window._flutter_skwasmInstance,
-_17: x0 => x0.rasterStartMilliseconds,
-_18: x0 => x0.rasterEndMilliseconds,
-_19: x0 => x0.imageBitmaps,
-_167: x0 => x0.select(),
-_168: (x0,x1) => x0.append(x1),
-_169: x0 => x0.remove(),
-_172: x0 => x0.unlock(),
-_177: x0 => x0.getReader(),
-_187: x0 => new MutationObserver(x0),
-_206: (x0,x1,x2) => x0.addEventListener(x1,x2),
-_207: (x0,x1,x2) => x0.removeEventListener(x1,x2),
-_210: x0 => new ResizeObserver(x0),
-_213: (x0,x1) => new Intl.Segmenter(x0,x1),
-_214: x0 => x0.next(),
-_215: (x0,x1) => new Intl.v8BreakIterator(x0,x1),
-_292: x0 => x0.close(),
-_293: (x0,x1,x2,x3,x4) => ({type: x0,data: x1,premultiplyAlpha: x2,colorSpaceConversion: x3,preferAnimation: x4}),
-_294: x0 => new window.ImageDecoder(x0),
-_295: x0 => x0.close(),
-_296: x0 => ({frameIndex: x0}),
-_297: (x0,x1) => x0.decode(x1),
-_300: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._300(f,arguments.length,x0) }),
-_301: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._301(f,arguments.length,x0) }),
-_302: (x0,x1) => ({addView: x0,removeView: x1}),
-_303: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._303(f,arguments.length,x0) }),
-_304: f => finalizeWrapper(f, function() { return dartInstance.exports._304(f,arguments.length) }),
-_305: (x0,x1) => ({initializeEngine: x0,autoStart: x1}),
-_306: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._306(f,arguments.length,x0) }),
-_307: x0 => ({runApp: x0}),
-_308: x0 => new Uint8Array(x0),
-_310: x0 => x0.preventDefault(),
-_311: x0 => x0.stopPropagation(),
-_312: (x0,x1) => x0.addListener(x1),
-_313: (x0,x1) => x0.removeListener(x1),
-_314: (x0,x1) => x0.prepend(x1),
-_315: x0 => x0.remove(),
-_316: x0 => x0.disconnect(),
-_317: (x0,x1) => x0.addListener(x1),
-_318: (x0,x1) => x0.removeListener(x1),
-_320: (x0,x1) => x0.append(x1),
-_321: x0 => x0.remove(),
-_322: x0 => x0.stopPropagation(),
-_326: x0 => x0.preventDefault(),
-_327: (x0,x1) => x0.append(x1),
-_328: x0 => x0.remove(),
-_329: x0 => x0.preventDefault(),
-_330: x0 => x0.preventDefault(),
-_335: (x0,x1) => x0.appendChild(x1),
-_336: (x0,x1,x2) => x0.insertBefore(x1,x2),
-_337: (x0,x1) => x0.removeChild(x1),
-_338: (x0,x1) => x0.appendChild(x1),
-_339: (x0,x1) => x0.transferFromImageBitmap(x1),
-_340: (x0,x1) => x0.append(x1),
-_341: (x0,x1) => x0.append(x1),
-_342: (x0,x1) => x0.append(x1),
-_343: x0 => x0.remove(),
-_344: x0 => x0.remove(),
-_345: x0 => x0.remove(),
-_346: (x0,x1) => x0.appendChild(x1),
-_347: (x0,x1) => x0.appendChild(x1),
-_348: x0 => x0.remove(),
-_349: (x0,x1) => x0.append(x1),
-_350: (x0,x1) => x0.append(x1),
-_351: x0 => x0.remove(),
-_352: (x0,x1) => x0.append(x1),
-_353: (x0,x1) => x0.append(x1),
-_354: (x0,x1,x2) => x0.insertBefore(x1,x2),
-_355: (x0,x1) => x0.append(x1),
-_356: (x0,x1,x2) => x0.insertBefore(x1,x2),
-_357: x0 => x0.remove(),
-_358: x0 => x0.remove(),
-_359: (x0,x1) => x0.append(x1),
-_360: x0 => x0.remove(),
-_361: (x0,x1) => x0.append(x1),
-_362: x0 => x0.remove(),
-_363: x0 => x0.remove(),
-_364: x0 => x0.getBoundingClientRect(),
-_365: x0 => x0.remove(),
-_366: x0 => x0.blur(),
-_367: x0 => x0.remove(),
-_368: x0 => x0.blur(),
-_369: x0 => x0.remove(),
-_382: (x0,x1) => x0.append(x1),
-_383: x0 => x0.remove(),
-_384: (x0,x1) => x0.append(x1),
-_385: (x0,x1,x2) => x0.insertBefore(x1,x2),
-_386: x0 => x0.preventDefault(),
-_387: x0 => x0.preventDefault(),
-_388: x0 => x0.preventDefault(),
-_389: x0 => x0.preventDefault(),
-_390: x0 => x0.remove(),
-_391: (x0,x1) => x0.observe(x1),
-_392: x0 => x0.disconnect(),
-_393: (x0,x1) => x0.appendChild(x1),
-_394: (x0,x1) => x0.appendChild(x1),
-_395: (x0,x1) => x0.appendChild(x1),
-_396: (x0,x1) => x0.append(x1),
-_397: x0 => x0.remove(),
-_398: (x0,x1) => x0.append(x1),
-_400: (x0,x1) => x0.appendChild(x1),
-_401: (x0,x1) => x0.append(x1),
-_402: x0 => x0.remove(),
-_403: (x0,x1) => x0.append(x1),
-_407: (x0,x1) => x0.appendChild(x1),
-_408: x0 => x0.remove(),
-_968: () => globalThis.window.flutterConfiguration,
-_969: x0 => x0.assetBase,
-_974: x0 => x0.debugShowSemanticsNodes,
-_975: x0 => x0.hostElement,
-_976: x0 => x0.multiViewEnabled,
-_977: x0 => x0.nonce,
-_979: x0 => x0.fontFallbackBaseUrl,
-_980: x0 => x0.useColorEmoji,
-_984: x0 => x0.console,
-_985: x0 => x0.devicePixelRatio,
-_986: x0 => x0.document,
-_987: x0 => x0.history,
-_988: x0 => x0.innerHeight,
-_989: x0 => x0.innerWidth,
-_990: x0 => x0.location,
-_991: x0 => x0.navigator,
-_992: x0 => x0.visualViewport,
-_993: x0 => x0.performance,
-_995: (x0,x1) => x0.fetch(x1),
-_998: (x0,x1) => x0.dispatchEvent(x1),
-_999: (x0,x1) => x0.matchMedia(x1),
-_1000: (x0,x1) => x0.getComputedStyle(x1),
-_1002: x0 => x0.screen,
-_1003: (x0,x1) => x0.requestAnimationFrame(x1),
-_1004: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1004(f,arguments.length,x0) }),
-_1009: (x0,x1) => x0.warn(x1),
-_1013: () => globalThis.window,
-_1014: () => globalThis.Intl,
-_1015: () => globalThis.Symbol,
-_1018: x0 => x0.clipboard,
-_1019: x0 => x0.maxTouchPoints,
-_1020: x0 => x0.vendor,
-_1021: x0 => x0.language,
-_1022: x0 => x0.platform,
-_1023: x0 => x0.userAgent,
-_1024: x0 => x0.languages,
-_1025: x0 => x0.documentElement,
-_1026: (x0,x1) => x0.querySelector(x1),
-_1028: (x0,x1) => x0.createElement(x1),
-_1030: (x0,x1) => x0.execCommand(x1),
-_1034: (x0,x1) => x0.createTextNode(x1),
-_1035: (x0,x1) => x0.createEvent(x1),
-_1039: x0 => x0.head,
-_1040: x0 => x0.body,
-_1041: (x0,x1) => x0.title = x1,
-_1044: x0 => x0.activeElement,
-_1046: x0 => x0.visibilityState,
-_1047: () => globalThis.document,
-_1048: (x0,x1,x2) => x0.addEventListener(x1,x2),
-_1049: (x0,x1,x2,x3) => x0.addEventListener(x1,x2,x3),
-_1050: (x0,x1,x2,x3) => x0.addEventListener(x1,x2,x3),
-_1052: (x0,x1,x2) => x0.removeEventListener(x1,x2),
-_1055: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1055(f,arguments.length,x0) }),
-_1056: x0 => x0.target,
-_1058: x0 => x0.timeStamp,
-_1059: x0 => x0.type,
-_1060: x0 => x0._cancelable,
-_1061: x0 => x0.preventDefault(),
-_1065: (x0,x1,x2,x3) => x0.initEvent(x1,x2,x3),
-_1070: x0 => x0.firstChild,
-_1075: x0 => x0.parentElement,
-_1077: x0 => x0.parentNode,
-_1080: (x0,x1) => x0.removeChild(x1),
-_1081: (x0,x1) => x0.removeChild(x1),
-_1082: x0 => x0.isConnected,
-_1083: (x0,x1) => x0.textContent = x1,
-_1087: (x0,x1) => x0.contains(x1),
-_1092: x0 => x0.firstElementChild,
-_1094: x0 => x0.nextElementSibling,
-_1095: x0 => x0.clientHeight,
-_1096: x0 => x0.clientWidth,
-_1097: x0 => x0.offsetHeight,
-_1098: x0 => x0.offsetWidth,
-_1099: x0 => x0.id,
-_1100: (x0,x1) => x0.id = x1,
-_1103: (x0,x1) => x0.spellcheck = x1,
-_1104: x0 => x0.tagName,
-_1105: x0 => x0.style,
-_1106: (x0,x1) => x0.append(x1),
-_1107: (x0,x1) => x0.getAttribute(x1),
-_1108: x0 => x0.getBoundingClientRect(),
-_1111: (x0,x1) => x0.closest(x1),
-_1113: (x0,x1) => x0.querySelectorAll(x1),
-_1114: x0 => x0.remove(),
-_1115: (x0,x1,x2) => x0.setAttribute(x1,x2),
-_1117: (x0,x1) => x0.removeAttribute(x1),
-_1118: (x0,x1) => x0.tabIndex = x1,
-_1121: (x0,x1) => x0.focus(x1),
-_1122: x0 => x0.scrollTop,
-_1123: (x0,x1) => x0.scrollTop = x1,
-_1124: x0 => x0.scrollLeft,
-_1125: (x0,x1) => x0.scrollLeft = x1,
-_1126: x0 => x0.classList,
-_1127: (x0,x1) => x0.className = x1,
-_1131: (x0,x1) => x0.getElementsByClassName(x1),
-_1132: x0 => x0.click(),
-_1134: (x0,x1) => x0.hasAttribute(x1),
-_1136: (x0,x1) => x0.attachShadow(x1),
-_1140: (x0,x1) => x0.getPropertyValue(x1),
-_1142: (x0,x1,x2,x3) => x0.setProperty(x1,x2,x3),
-_1144: (x0,x1) => x0.removeProperty(x1),
-_1146: x0 => x0.offsetLeft,
-_1147: x0 => x0.offsetTop,
-_1148: x0 => x0.offsetParent,
-_1150: (x0,x1) => x0.name = x1,
-_1151: x0 => x0.content,
-_1152: (x0,x1) => x0.content = x1,
-_1165: (x0,x1) => x0.nonce = x1,
-_1170: x0 => x0.now(),
-_1172: (x0,x1) => x0.width = x1,
-_1174: (x0,x1) => x0.height = x1,
-_1178: (x0,x1) => x0.getContext(x1),
-_1253: x0 => x0.status,
-_1255: x0 => x0.body,
-_1256: x0 => x0.arrayBuffer(),
-_1261: x0 => x0.read(),
-_1262: x0 => x0.value,
-_1263: x0 => x0.done,
-_1265: x0 => x0.name,
-_1266: x0 => x0.x,
-_1267: x0 => x0.y,
-_1270: x0 => x0.top,
-_1271: x0 => x0.right,
-_1272: x0 => x0.bottom,
-_1273: x0 => x0.left,
-_1282: x0 => x0.height,
-_1283: x0 => x0.width,
-_1284: (x0,x1) => x0.value = x1,
-_1286: (x0,x1) => x0.placeholder = x1,
-_1287: (x0,x1) => x0.name = x1,
-_1288: x0 => x0.selectionDirection,
-_1289: x0 => x0.selectionStart,
-_1290: x0 => x0.selectionEnd,
-_1293: x0 => x0.value,
-_1294: (x0,x1,x2) => x0.setSelectionRange(x1,x2),
-_1299: x0 => x0.readText(),
-_1300: (x0,x1) => x0.writeText(x1),
-_1301: x0 => x0.altKey,
-_1302: x0 => x0.code,
-_1303: x0 => x0.ctrlKey,
-_1304: x0 => x0.key,
-_1305: x0 => x0.keyCode,
-_1306: x0 => x0.location,
-_1307: x0 => x0.metaKey,
-_1308: x0 => x0.repeat,
-_1309: x0 => x0.shiftKey,
-_1310: x0 => x0.isComposing,
-_1311: (x0,x1) => x0.getModifierState(x1),
-_1312: x0 => x0.state,
-_1314: (x0,x1) => x0.go(x1),
-_1315: (x0,x1,x2,x3) => x0.pushState(x1,x2,x3),
-_1316: (x0,x1,x2,x3) => x0.replaceState(x1,x2,x3),
-_1317: x0 => x0.pathname,
-_1318: x0 => x0.search,
-_1319: x0 => x0.hash,
-_1322: x0 => x0.state,
-_1327: f => finalizeWrapper(f, function(x0,x1) { return dartInstance.exports._1327(f,arguments.length,x0,x1) }),
-_1329: (x0,x1,x2) => x0.observe(x1,x2),
-_1332: x0 => x0.attributeName,
-_1333: x0 => x0.type,
-_1334: x0 => x0.matches,
-_1338: x0 => x0.matches,
-_1339: x0 => x0.relatedTarget,
-_1340: x0 => x0.clientX,
-_1341: x0 => x0.clientY,
-_1342: x0 => x0.offsetX,
-_1343: x0 => x0.offsetY,
-_1346: x0 => x0.button,
-_1347: x0 => x0.buttons,
-_1348: x0 => x0.ctrlKey,
-_1349: (x0,x1) => x0.getModifierState(x1),
-_1350: x0 => x0.pointerId,
-_1351: x0 => x0.pointerType,
-_1352: x0 => x0.pressure,
-_1353: x0 => x0.tiltX,
-_1354: x0 => x0.tiltY,
-_1355: x0 => x0.getCoalescedEvents(),
-_1356: x0 => x0.deltaX,
-_1357: x0 => x0.deltaY,
-_1358: x0 => x0.wheelDeltaX,
-_1359: x0 => x0.wheelDeltaY,
-_1360: x0 => x0.deltaMode,
-_1365: x0 => x0.changedTouches,
-_1367: x0 => x0.clientX,
-_1368: x0 => x0.clientY,
-_1369: x0 => x0.data,
-_1370: (x0,x1) => x0.type = x1,
-_1371: (x0,x1) => x0.max = x1,
-_1372: (x0,x1) => x0.min = x1,
-_1373: (x0,x1) => x0.value = x1,
-_1374: x0 => x0.value,
-_1375: x0 => x0.disabled,
-_1376: (x0,x1) => x0.disabled = x1,
-_1377: (x0,x1) => x0.placeholder = x1,
-_1378: (x0,x1) => x0.name = x1,
-_1379: (x0,x1) => x0.autocomplete = x1,
-_1380: x0 => x0.selectionDirection,
-_1381: x0 => x0.selectionStart,
-_1382: x0 => x0.selectionEnd,
-_1386: (x0,x1,x2) => x0.setSelectionRange(x1,x2),
-_1393: (x0,x1) => x0.add(x1),
-_1396: (x0,x1) => x0.noValidate = x1,
-_1397: (x0,x1) => x0.method = x1,
-_1398: (x0,x1) => x0.action = x1,
-_1426: x0 => x0.orientation,
-_1427: x0 => x0.width,
-_1428: x0 => x0.height,
-_1429: (x0,x1) => x0.lock(x1),
-_1446: f => finalizeWrapper(f, function(x0,x1) { return dartInstance.exports._1446(f,arguments.length,x0,x1) }),
-_1456: x0 => x0.length,
-_1457: (x0,x1) => x0.item(x1),
-_1458: x0 => x0.length,
-_1459: (x0,x1) => x0.item(x1),
-_1460: x0 => x0.iterator,
-_1461: x0 => x0.Segmenter,
-_1462: x0 => x0.v8BreakIterator,
-_1465: x0 => x0.done,
-_1466: x0 => x0.value,
-_1467: x0 => x0.index,
-_1471: (x0,x1) => x0.adoptText(x1),
-_1473: x0 => x0.first(),
-_1474: x0 => x0.next(),
-_1475: x0 => x0.current(),
-_1487: x0 => x0.hostElement,
-_1488: x0 => x0.viewConstraints,
-_1490: x0 => x0.maxHeight,
-_1491: x0 => x0.maxWidth,
-_1492: x0 => x0.minHeight,
-_1493: x0 => x0.minWidth,
-_1494: x0 => x0.loader,
-_1495: () => globalThis._flutter,
-_1496: (x0,x1) => x0.didCreateEngineInitializer(x1),
-_1497: (x0,x1,x2) => x0.call(x1,x2),
-_1498: () => globalThis.Promise,
-_1499: f => finalizeWrapper(f, function(x0,x1) { return dartInstance.exports._1499(f,arguments.length,x0,x1) }),
-_1504: x0 => x0.length,
-_1507: x0 => x0.tracks,
-_1511: x0 => x0.image,
-_1516: x0 => x0.codedWidth,
-_1517: x0 => x0.codedHeight,
-_1520: x0 => x0.duration,
-_1524: x0 => x0.ready,
-_1525: x0 => x0.selectedTrack,
-_1526: x0 => x0.repetitionCount,
-_1527: x0 => x0.frameCount,
-_1589: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1589(f,arguments.length,x0) }),
-_1590: (x0,x1,x2) => x0.addEventListener(x1,x2),
-_1591: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1591(f,arguments.length,x0) }),
-_1592: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1592(f,arguments.length,x0) }),
-_1593: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1593(f,arguments.length,x0) }),
-_1594: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1594(f,arguments.length,x0) }),
-_1595: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1595(f,arguments.length,x0) }),
-_1596: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1596(f,arguments.length,x0) }),
-_1597: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1597(f,arguments.length,x0) }),
-_1598: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1598(f,arguments.length,x0) }),
-_1599: x0 => x0.load(),
-_1600: (x0,x1) => x0.removeAttribute(x1),
-_1601: x0 => x0.load(),
-_1602: (x0,x1) => x0.createElement(x1),
-_1603: (x0,x1) => x0.end(x1),
-_1605: x0 => x0.play(),
-_1606: x0 => x0.pause(),
-_1607: (x0,x1) => x0.getItem(x1),
-_1609: (x0,x1,x2) => x0.setItem(x1,x2),
-_1624: x0 => new Array(x0),
-_1631: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1631(f,arguments.length,x0) }),
-_1632: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1632(f,arguments.length,x0) }),
-_1658: (decoder, codeUnits) => decoder.decode(codeUnits),
-_1659: () => new TextDecoder("utf-8", {fatal: true}),
-_1660: () => new TextDecoder("utf-8", {fatal: false}),
-_1661: v => v.toString(),
-_1662: (d, digits) => d.toFixed(digits),
-_1666: x0 => new WeakRef(x0),
-_1667: x0 => x0.deref(),
-_1673: Date.now,
-_1675: s => new Date(s * 1000).getTimezoneOffset() * 60 ,
-_1676: s => {
-      if (!/^\s*[+-]?(?:Infinity|NaN|(?:\.\d+|\d+(?:\.\d*)?)(?:[eE][+-]?\d+)?)\s*$/.test(s)) {
-        return NaN;
-      }
-      return parseFloat(s);
-    },
-_1677: () => {
-          let stackString = new Error().stack.toString();
-          let frames = stackString.split('\n');
-          let drop = 2;
-          if (frames[0] === 'Error') {
-              drop += 1;
-          }
-          return frames.slice(drop).join('\n');
-        },
-_1678: () => typeof dartUseDateNowForTicks !== "undefined",
-_1679: () => 1000 * performance.now(),
-_1680: () => Date.now(),
-_1681: () => {
-      // On browsers return `globalThis.location.href`
-      if (globalThis.location != null) {
-        return globalThis.location.href;
-      }
-      return null;
-    },
-_1682: () => {
+            _4: (o, c) => o instanceof c,
+      _7: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._7(f,arguments.length,x0) }),
+      _8: f => finalizeWrapper(f, function(x0,x1) { return dartInstance.exports._8(f,arguments.length,x0,x1) }),
+      _37: x0 => new Array(x0),
+      _39: x0 => x0.length,
+      _41: (x0,x1) => x0[x1],
+      _42: (x0,x1,x2) => { x0[x1] = x2 },
+      _43: x0 => new Promise(x0),
+      _45: (x0,x1,x2) => new DataView(x0,x1,x2),
+      _47: x0 => new Int8Array(x0),
+      _48: (x0,x1,x2) => new Uint8Array(x0,x1,x2),
+      _49: x0 => new Uint8Array(x0),
+      _51: x0 => new Uint8ClampedArray(x0),
+      _53: x0 => new Int16Array(x0),
+      _55: x0 => new Uint16Array(x0),
+      _57: x0 => new Int32Array(x0),
+      _59: x0 => new Uint32Array(x0),
+      _61: x0 => new Float32Array(x0),
+      _63: x0 => new Float64Array(x0),
+      _65: (x0,x1,x2) => x0.call(x1,x2),
+      _70: (decoder, codeUnits) => decoder.decode(codeUnits),
+      _71: () => new TextDecoder("utf-8", {fatal: true}),
+      _72: () => new TextDecoder("utf-8", {fatal: false}),
+      _73: (s) => +s,
+      _74: x0 => new Uint8Array(x0),
+      _75: (x0,x1,x2) => x0.set(x1,x2),
+      _76: (x0,x1) => x0.transferFromImageBitmap(x1),
+      _78: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._78(f,arguments.length,x0) }),
+      _79: x0 => new window.FinalizationRegistry(x0),
+      _80: (x0,x1,x2,x3) => x0.register(x1,x2,x3),
+      _81: (x0,x1) => x0.unregister(x1),
+      _82: (x0,x1,x2) => x0.slice(x1,x2),
+      _83: (x0,x1) => x0.decode(x1),
+      _84: (x0,x1) => x0.segment(x1),
+      _85: () => new TextDecoder(),
+      _87: x0 => x0.click(),
+      _88: x0 => x0.buffer,
+      _89: x0 => x0.wasmMemory,
+      _90: () => globalThis.window._flutter_skwasmInstance,
+      _91: x0 => x0.rasterStartMilliseconds,
+      _92: x0 => x0.rasterEndMilliseconds,
+      _93: x0 => x0.imageBitmaps,
+      _120: x0 => x0.remove(),
+      _121: (x0,x1) => x0.append(x1),
+      _122: (x0,x1,x2) => x0.insertBefore(x1,x2),
+      _123: (x0,x1) => x0.querySelector(x1),
+      _125: (x0,x1) => x0.removeChild(x1),
+      _203: x0 => x0.stopPropagation(),
+      _204: x0 => x0.preventDefault(),
+      _206: (x0,x1,x2,x3) => x0.addEventListener(x1,x2,x3),
+      _251: x0 => x0.unlock(),
+      _252: x0 => x0.getReader(),
+      _253: (x0,x1,x2) => x0.addEventListener(x1,x2),
+      _254: (x0,x1,x2) => x0.removeEventListener(x1,x2),
+      _255: (x0,x1) => x0.item(x1),
+      _256: x0 => x0.next(),
+      _257: x0 => x0.now(),
+      _258: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._258(f,arguments.length,x0) }),
+      _259: (x0,x1) => x0.addListener(x1),
+      _260: (x0,x1) => x0.removeListener(x1),
+      _261: (x0,x1) => x0.matchMedia(x1),
+      _262: (x0,x1) => x0.revokeObjectURL(x1),
+      _263: x0 => x0.close(),
+      _264: (x0,x1,x2,x3,x4) => ({type: x0,data: x1,premultiplyAlpha: x2,colorSpaceConversion: x3,preferAnimation: x4}),
+      _265: x0 => new window.ImageDecoder(x0),
+      _266: x0 => ({frameIndex: x0}),
+      _267: (x0,x1) => x0.decode(x1),
+      _268: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._268(f,arguments.length,x0) }),
+      _269: (x0,x1) => x0.getModifierState(x1),
+      _270: (x0,x1) => x0.removeProperty(x1),
+      _271: (x0,x1) => x0.prepend(x1),
+      _272: x0 => x0.disconnect(),
+      _273: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._273(f,arguments.length,x0) }),
+      _274: (x0,x1) => x0.getAttribute(x1),
+      _275: (x0,x1) => x0.contains(x1),
+      _276: x0 => x0.blur(),
+      _277: x0 => x0.hasFocus(),
+      _278: (x0,x1) => x0.hasAttribute(x1),
+      _279: (x0,x1) => x0.getModifierState(x1),
+      _280: (x0,x1) => x0.appendChild(x1),
+      _281: (x0,x1) => x0.createTextNode(x1),
+      _282: (x0,x1) => x0.removeAttribute(x1),
+      _283: x0 => x0.getBoundingClientRect(),
+      _284: (x0,x1) => x0.observe(x1),
+      _285: x0 => x0.disconnect(),
+      _286: (x0,x1) => x0.closest(x1),
+      _696: () => globalThis.window.flutterConfiguration,
+      _697: x0 => x0.assetBase,
+      _703: x0 => x0.debugShowSemanticsNodes,
+      _704: x0 => x0.hostElement,
+      _705: x0 => x0.multiViewEnabled,
+      _706: x0 => x0.nonce,
+      _708: x0 => x0.fontFallbackBaseUrl,
+      _712: x0 => x0.console,
+      _713: x0 => x0.devicePixelRatio,
+      _714: x0 => x0.document,
+      _715: x0 => x0.history,
+      _716: x0 => x0.innerHeight,
+      _717: x0 => x0.innerWidth,
+      _718: x0 => x0.location,
+      _719: x0 => x0.navigator,
+      _720: x0 => x0.visualViewport,
+      _721: x0 => x0.performance,
+      _723: x0 => x0.URL,
+      _725: (x0,x1) => x0.getComputedStyle(x1),
+      _726: x0 => x0.screen,
+      _727: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._727(f,arguments.length,x0) }),
+      _728: (x0,x1) => x0.requestAnimationFrame(x1),
+      _733: (x0,x1) => x0.warn(x1),
+      _736: x0 => globalThis.parseFloat(x0),
+      _737: () => globalThis.window,
+      _738: () => globalThis.Intl,
+      _739: () => globalThis.Symbol,
+      _740: (x0,x1,x2,x3,x4) => globalThis.createImageBitmap(x0,x1,x2,x3,x4),
+      _742: x0 => x0.clipboard,
+      _743: x0 => x0.maxTouchPoints,
+      _744: x0 => x0.vendor,
+      _745: x0 => x0.language,
+      _746: x0 => x0.platform,
+      _747: x0 => x0.userAgent,
+      _748: (x0,x1) => x0.vibrate(x1),
+      _749: x0 => x0.languages,
+      _750: x0 => x0.documentElement,
+      _751: (x0,x1) => x0.querySelector(x1),
+      _754: (x0,x1) => x0.createElement(x1),
+      _757: (x0,x1) => x0.createEvent(x1),
+      _758: x0 => x0.activeElement,
+      _761: x0 => x0.head,
+      _762: x0 => x0.body,
+      _764: (x0,x1) => { x0.title = x1 },
+      _767: x0 => x0.visibilityState,
+      _768: () => globalThis.document,
+      _769: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._769(f,arguments.length,x0) }),
+      _770: (x0,x1) => x0.dispatchEvent(x1),
+      _778: x0 => x0.target,
+      _780: x0 => x0.timeStamp,
+      _781: x0 => x0.type,
+      _783: (x0,x1,x2,x3) => x0.initEvent(x1,x2,x3),
+      _790: x0 => x0.firstChild,
+      _794: x0 => x0.parentElement,
+      _796: (x0,x1) => { x0.textContent = x1 },
+      _797: x0 => x0.parentNode,
+      _799: x0 => x0.isConnected,
+      _803: x0 => x0.firstElementChild,
+      _805: x0 => x0.nextElementSibling,
+      _806: x0 => x0.clientHeight,
+      _807: x0 => x0.clientWidth,
+      _808: x0 => x0.offsetHeight,
+      _809: x0 => x0.offsetWidth,
+      _810: x0 => x0.id,
+      _811: (x0,x1) => { x0.id = x1 },
+      _814: (x0,x1) => { x0.spellcheck = x1 },
+      _815: x0 => x0.tagName,
+      _816: x0 => x0.style,
+      _818: (x0,x1) => x0.querySelectorAll(x1),
+      _819: (x0,x1,x2) => x0.setAttribute(x1,x2),
+      _820: x0 => x0.tabIndex,
+      _821: (x0,x1) => { x0.tabIndex = x1 },
+      _822: (x0,x1) => x0.focus(x1),
+      _823: x0 => x0.scrollTop,
+      _824: (x0,x1) => { x0.scrollTop = x1 },
+      _825: x0 => x0.scrollLeft,
+      _826: (x0,x1) => { x0.scrollLeft = x1 },
+      _827: x0 => x0.classList,
+      _829: (x0,x1) => { x0.className = x1 },
+      _831: (x0,x1) => x0.getElementsByClassName(x1),
+      _832: (x0,x1) => x0.attachShadow(x1),
+      _835: x0 => x0.computedStyleMap(),
+      _836: (x0,x1) => x0.get(x1),
+      _842: (x0,x1) => x0.getPropertyValue(x1),
+      _843: (x0,x1,x2,x3) => x0.setProperty(x1,x2,x3),
+      _844: x0 => x0.offsetLeft,
+      _845: x0 => x0.offsetTop,
+      _846: x0 => x0.offsetParent,
+      _848: (x0,x1) => { x0.name = x1 },
+      _849: x0 => x0.content,
+      _850: (x0,x1) => { x0.content = x1 },
+      _854: (x0,x1) => { x0.src = x1 },
+      _855: x0 => x0.naturalWidth,
+      _856: x0 => x0.naturalHeight,
+      _860: (x0,x1) => { x0.crossOrigin = x1 },
+      _862: (x0,x1) => { x0.decoding = x1 },
+      _863: x0 => x0.decode(),
+      _868: (x0,x1) => { x0.nonce = x1 },
+      _873: (x0,x1) => { x0.width = x1 },
+      _875: (x0,x1) => { x0.height = x1 },
+      _878: (x0,x1) => x0.getContext(x1),
+      _940: (x0,x1) => x0.fetch(x1),
+      _941: x0 => x0.status,
+      _943: x0 => x0.body,
+      _944: x0 => x0.arrayBuffer(),
+      _947: x0 => x0.read(),
+      _948: x0 => x0.value,
+      _949: x0 => x0.done,
+      _951: x0 => x0.name,
+      _952: x0 => x0.x,
+      _953: x0 => x0.y,
+      _956: x0 => x0.top,
+      _957: x0 => x0.right,
+      _958: x0 => x0.bottom,
+      _959: x0 => x0.left,
+      _971: x0 => x0.height,
+      _972: x0 => x0.width,
+      _973: x0 => x0.scale,
+      _974: (x0,x1) => { x0.value = x1 },
+      _977: (x0,x1) => { x0.placeholder = x1 },
+      _979: (x0,x1) => { x0.name = x1 },
+      _980: x0 => x0.selectionDirection,
+      _981: x0 => x0.selectionStart,
+      _982: x0 => x0.selectionEnd,
+      _985: x0 => x0.value,
+      _987: (x0,x1,x2) => x0.setSelectionRange(x1,x2),
+      _988: x0 => x0.readText(),
+      _989: (x0,x1) => x0.writeText(x1),
+      _991: x0 => x0.altKey,
+      _992: x0 => x0.code,
+      _993: x0 => x0.ctrlKey,
+      _994: x0 => x0.key,
+      _995: x0 => x0.keyCode,
+      _996: x0 => x0.location,
+      _997: x0 => x0.metaKey,
+      _998: x0 => x0.repeat,
+      _999: x0 => x0.shiftKey,
+      _1000: x0 => x0.isComposing,
+      _1002: x0 => x0.state,
+      _1003: (x0,x1) => x0.go(x1),
+      _1005: (x0,x1,x2,x3) => x0.pushState(x1,x2,x3),
+      _1006: (x0,x1,x2,x3) => x0.replaceState(x1,x2,x3),
+      _1007: x0 => x0.pathname,
+      _1008: x0 => x0.search,
+      _1009: x0 => x0.hash,
+      _1013: x0 => x0.state,
+      _1016: (x0,x1) => x0.createObjectURL(x1),
+      _1018: x0 => new Blob(x0),
+      _1020: x0 => new MutationObserver(x0),
+      _1021: (x0,x1,x2) => x0.observe(x1,x2),
+      _1022: f => finalizeWrapper(f, function(x0,x1) { return dartInstance.exports._1022(f,arguments.length,x0,x1) }),
+      _1025: x0 => x0.attributeName,
+      _1026: x0 => x0.type,
+      _1027: x0 => x0.matches,
+      _1028: x0 => x0.matches,
+      _1032: x0 => x0.relatedTarget,
+      _1034: x0 => x0.clientX,
+      _1035: x0 => x0.clientY,
+      _1036: x0 => x0.offsetX,
+      _1037: x0 => x0.offsetY,
+      _1040: x0 => x0.button,
+      _1041: x0 => x0.buttons,
+      _1042: x0 => x0.ctrlKey,
+      _1046: x0 => x0.pointerId,
+      _1047: x0 => x0.pointerType,
+      _1048: x0 => x0.pressure,
+      _1049: x0 => x0.tiltX,
+      _1050: x0 => x0.tiltY,
+      _1051: x0 => x0.getCoalescedEvents(),
+      _1054: x0 => x0.deltaX,
+      _1055: x0 => x0.deltaY,
+      _1056: x0 => x0.wheelDeltaX,
+      _1057: x0 => x0.wheelDeltaY,
+      _1058: x0 => x0.deltaMode,
+      _1065: x0 => x0.changedTouches,
+      _1068: x0 => x0.clientX,
+      _1069: x0 => x0.clientY,
+      _1072: x0 => x0.data,
+      _1075: (x0,x1) => { x0.disabled = x1 },
+      _1077: (x0,x1) => { x0.type = x1 },
+      _1078: (x0,x1) => { x0.max = x1 },
+      _1079: (x0,x1) => { x0.min = x1 },
+      _1080: x0 => x0.value,
+      _1081: (x0,x1) => { x0.value = x1 },
+      _1082: x0 => x0.disabled,
+      _1083: (x0,x1) => { x0.disabled = x1 },
+      _1085: (x0,x1) => { x0.placeholder = x1 },
+      _1087: (x0,x1) => { x0.name = x1 },
+      _1089: (x0,x1) => { x0.autocomplete = x1 },
+      _1090: x0 => x0.selectionDirection,
+      _1092: x0 => x0.selectionStart,
+      _1093: x0 => x0.selectionEnd,
+      _1096: (x0,x1,x2) => x0.setSelectionRange(x1,x2),
+      _1097: (x0,x1) => x0.add(x1),
+      _1100: (x0,x1) => { x0.noValidate = x1 },
+      _1101: (x0,x1) => { x0.method = x1 },
+      _1102: (x0,x1) => { x0.action = x1 },
+      _1128: x0 => x0.orientation,
+      _1129: x0 => x0.width,
+      _1130: x0 => x0.height,
+      _1131: (x0,x1) => x0.lock(x1),
+      _1150: x0 => new ResizeObserver(x0),
+      _1153: f => finalizeWrapper(f, function(x0,x1) { return dartInstance.exports._1153(f,arguments.length,x0,x1) }),
+      _1161: x0 => x0.length,
+      _1162: x0 => x0.iterator,
+      _1163: x0 => x0.Segmenter,
+      _1164: x0 => x0.v8BreakIterator,
+      _1165: (x0,x1) => new Intl.Segmenter(x0,x1),
+      _1166: x0 => x0.done,
+      _1167: x0 => x0.value,
+      _1168: x0 => x0.index,
+      _1172: (x0,x1) => new Intl.v8BreakIterator(x0,x1),
+      _1173: (x0,x1) => x0.adoptText(x1),
+      _1174: x0 => x0.first(),
+      _1175: x0 => x0.next(),
+      _1176: x0 => x0.current(),
+      _1182: x0 => x0.hostElement,
+      _1183: x0 => x0.viewConstraints,
+      _1186: x0 => x0.maxHeight,
+      _1187: x0 => x0.maxWidth,
+      _1188: x0 => x0.minHeight,
+      _1189: x0 => x0.minWidth,
+      _1190: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1190(f,arguments.length,x0) }),
+      _1191: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1191(f,arguments.length,x0) }),
+      _1192: (x0,x1) => ({addView: x0,removeView: x1}),
+      _1193: x0 => x0.loader,
+      _1194: () => globalThis._flutter,
+      _1195: (x0,x1) => x0.didCreateEngineInitializer(x1),
+      _1196: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1196(f,arguments.length,x0) }),
+      _1197: f => finalizeWrapper(f, function() { return dartInstance.exports._1197(f,arguments.length) }),
+      _1198: (x0,x1) => ({initializeEngine: x0,autoStart: x1}),
+      _1199: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1199(f,arguments.length,x0) }),
+      _1200: x0 => ({runApp: x0}),
+      _1201: f => finalizeWrapper(f, function(x0,x1) { return dartInstance.exports._1201(f,arguments.length,x0,x1) }),
+      _1202: x0 => x0.length,
+      _1203: () => globalThis.window.ImageDecoder,
+      _1204: x0 => x0.tracks,
+      _1206: x0 => x0.completed,
+      _1208: x0 => x0.image,
+      _1214: x0 => x0.displayWidth,
+      _1215: x0 => x0.displayHeight,
+      _1216: x0 => x0.duration,
+      _1219: x0 => x0.ready,
+      _1220: x0 => x0.selectedTrack,
+      _1221: x0 => x0.repetitionCount,
+      _1222: x0 => x0.frameCount,
+      _1277: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1277(f,arguments.length,x0) }),
+      _1278: (x0,x1,x2) => x0.addEventListener(x1,x2),
+      _1279: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1279(f,arguments.length,x0) }),
+      _1280: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1280(f,arguments.length,x0) }),
+      _1281: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1281(f,arguments.length,x0) }),
+      _1282: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1282(f,arguments.length,x0) }),
+      _1283: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1283(f,arguments.length,x0) }),
+      _1284: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1284(f,arguments.length,x0) }),
+      _1285: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1285(f,arguments.length,x0) }),
+      _1286: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1286(f,arguments.length,x0) }),
+      _1287: x0 => x0.load(),
+      _1288: (x0,x1) => x0.removeAttribute(x1),
+      _1289: (x0,x1) => x0.createElement(x1),
+      _1290: (x0,x1) => x0.end(x1),
+      _1291: x0 => x0.play(),
+      _1292: x0 => x0.pause(),
+      _1300: (x0,x1) => x0.getItem(x1),
+      _1301: (x0,x1) => x0.removeItem(x1),
+      _1302: (x0,x1,x2) => x0.setItem(x1,x2),
+      _1303: Date.now,
+      _1305: s => new Date(s * 1000).getTimezoneOffset() * 60,
+      _1306: s => {
+        if (!/^\s*[+-]?(?:Infinity|NaN|(?:\.\d+|\d+(?:\.\d*)?)(?:[eE][+-]?\d+)?)\s*$/.test(s)) {
+          return NaN;
+        }
+        return parseFloat(s);
+      },
+      _1307: () => {
+        let stackString = new Error().stack.toString();
+        let frames = stackString.split('\n');
+        let drop = 2;
+        if (frames[0] === 'Error') {
+            drop += 1;
+        }
+        return frames.slice(drop).join('\n');
+      },
+      _1308: () => typeof dartUseDateNowForTicks !== "undefined",
+      _1309: () => 1000 * performance.now(),
+      _1310: () => Date.now(),
+      _1311: () => {
+        // On browsers return `globalThis.location.href`
+        if (globalThis.location != null) {
+          return globalThis.location.href;
+        }
+        return null;
+      },
+      _1312: () => {
         return typeof process != "undefined" &&
                Object.prototype.toString.call(process) == "[object process]" &&
                process.platform == "win32"
       },
-_1683: () => new WeakMap(),
-_1684: (map, o) => map.get(o),
-_1685: (map, o, v) => map.set(o, v),
-_1686: () => globalThis.WeakRef,
-_1697: s => JSON.stringify(s),
-_1698: s => printToConsole(s),
-_1699: a => a.join(''),
-_1700: (o, a, b) => o.replace(a, b),
-_1702: (s, t) => s.split(t),
-_1703: s => s.toLowerCase(),
-_1704: s => s.toUpperCase(),
-_1705: s => s.trim(),
-_1706: s => s.trimLeft(),
-_1707: s => s.trimRight(),
-_1709: (s, p, i) => s.indexOf(p, i),
-_1710: (s, p, i) => s.lastIndexOf(p, i),
-_1711: (s) => s.replace(/\$/g, "$$$$"),
-_1712: Object.is,
-_1713: s => s.toUpperCase(),
-_1714: s => s.toLowerCase(),
-_1715: (a, i) => a.push(i),
-_1719: a => a.pop(),
-_1720: (a, i) => a.splice(i, 1),
-_1722: (a, s) => a.join(s),
-_1723: (a, s, e) => a.slice(s, e),
-_1726: a => a.length,
-_1728: (a, i) => a[i],
-_1729: (a, i, v) => a[i] = v,
-_1731: (o, offsetInBytes, lengthInBytes) => {
-      var dst = new ArrayBuffer(lengthInBytes);
-      new Uint8Array(dst).set(new Uint8Array(o, offsetInBytes, lengthInBytes));
-      return new DataView(dst);
-    },
-_1732: (o, start, length) => new Uint8Array(o.buffer, o.byteOffset + start, length),
-_1733: (o, start, length) => new Int8Array(o.buffer, o.byteOffset + start, length),
-_1734: (o, start, length) => new Uint8ClampedArray(o.buffer, o.byteOffset + start, length),
-_1735: (o, start, length) => new Uint16Array(o.buffer, o.byteOffset + start, length),
-_1736: (o, start, length) => new Int16Array(o.buffer, o.byteOffset + start, length),
-_1737: (o, start, length) => new Uint32Array(o.buffer, o.byteOffset + start, length),
-_1738: (o, start, length) => new Int32Array(o.buffer, o.byteOffset + start, length),
-_1740: (o, start, length) => new BigInt64Array(o.buffer, o.byteOffset + start, length),
-_1741: (o, start, length) => new Float32Array(o.buffer, o.byteOffset + start, length),
-_1742: (o, start, length) => new Float64Array(o.buffer, o.byteOffset + start, length),
-_1743: (t, s) => t.set(s),
-_1745: (o) => new DataView(o.buffer, o.byteOffset, o.byteLength),
-_1747: o => o.buffer,
-_1748: o => o.byteOffset,
-_1749: Function.prototype.call.bind(Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get),
-_1750: (b, o) => new DataView(b, o),
-_1751: (b, o, l) => new DataView(b, o, l),
-_1752: Function.prototype.call.bind(DataView.prototype.getUint8),
-_1753: Function.prototype.call.bind(DataView.prototype.setUint8),
-_1754: Function.prototype.call.bind(DataView.prototype.getInt8),
-_1755: Function.prototype.call.bind(DataView.prototype.setInt8),
-_1756: Function.prototype.call.bind(DataView.prototype.getUint16),
-_1757: Function.prototype.call.bind(DataView.prototype.setUint16),
-_1758: Function.prototype.call.bind(DataView.prototype.getInt16),
-_1759: Function.prototype.call.bind(DataView.prototype.setInt16),
-_1760: Function.prototype.call.bind(DataView.prototype.getUint32),
-_1761: Function.prototype.call.bind(DataView.prototype.setUint32),
-_1762: Function.prototype.call.bind(DataView.prototype.getInt32),
-_1763: Function.prototype.call.bind(DataView.prototype.setInt32),
-_1766: Function.prototype.call.bind(DataView.prototype.getBigInt64),
-_1767: Function.prototype.call.bind(DataView.prototype.setBigInt64),
-_1768: Function.prototype.call.bind(DataView.prototype.getFloat32),
-_1769: Function.prototype.call.bind(DataView.prototype.setFloat32),
-_1770: Function.prototype.call.bind(DataView.prototype.getFloat64),
-_1771: Function.prototype.call.bind(DataView.prototype.setFloat64),
-_1785: (o, t) => o instanceof t,
-_1787: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1787(f,arguments.length,x0) }),
-_1788: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1788(f,arguments.length,x0) }),
-_1789: o => Object.keys(o),
-_1790: (ms, c) =>
-              setTimeout(() => dartInstance.exports.$invokeCallback(c),ms),
-_1791: (handle) => clearTimeout(handle),
-_1792: (ms, c) =>
-          setInterval(() => dartInstance.exports.$invokeCallback(c), ms),
-_1793: (handle) => clearInterval(handle),
-_1794: (c) =>
-              queueMicrotask(() => dartInstance.exports.$invokeCallback(c)),
-_1795: () => Date.now(),
-_1796: () => new XMLHttpRequest(),
-_1797: (x0,x1,x2,x3) => x0.open(x1,x2,x3),
-_1798: (x0,x1,x2) => x0.setRequestHeader(x1,x2),
-_1799: (x0,x1) => x0.send(x1),
-_1801: x0 => x0.getAllResponseHeaders(),
-_1808: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1808(f,arguments.length,x0) }),
-_1809: f => finalizeWrapper(f, function(x0) { return dartInstance.exports._1809(f,arguments.length,x0) }),
-_1810: (x0,x1,x2,x3) => x0.addEventListener(x1,x2,x3),
-_1811: (x0,x1,x2,x3) => x0.removeEventListener(x1,x2,x3),
-_1829: (x0,x1) => x0.key(x1),
-_1831: (s, m) => {
-          try {
-            return new RegExp(s, m);
-          } catch (e) {
-            return String(e);
-          }
-        },
-_1832: (x0,x1) => x0.exec(x1),
-_1833: (x0,x1) => x0.test(x1),
-_1834: (x0,x1) => x0.exec(x1),
-_1835: (x0,x1) => x0.exec(x1),
-_1836: x0 => x0.pop(),
-_1840: (x0,x1,x2) => x0[x1] = x2,
-_1842: o => o === undefined,
-_1843: o => typeof o === 'boolean',
-_1844: o => typeof o === 'number',
-_1846: o => typeof o === 'string',
-_1849: o => o instanceof Int8Array,
-_1850: o => o instanceof Uint8Array,
-_1851: o => o instanceof Uint8ClampedArray,
-_1852: o => o instanceof Int16Array,
-_1853: o => o instanceof Uint16Array,
-_1854: o => o instanceof Int32Array,
-_1855: o => o instanceof Uint32Array,
-_1856: o => o instanceof Float32Array,
-_1857: o => o instanceof Float64Array,
-_1858: o => o instanceof ArrayBuffer,
-_1859: o => o instanceof DataView,
-_1860: o => o instanceof Array,
-_1861: o => typeof o === 'function' && o[jsWrappedDartFunctionSymbol] === true,
-_1863: o => {
-            const proto = Object.getPrototypeOf(o);
-            return proto === Object.prototype || proto === null;
-          },
-_1864: o => o instanceof RegExp,
-_1865: (l, r) => l === r,
-_1866: o => o,
-_1867: o => o,
-_1868: o => o,
-_1869: b => !!b,
-_1870: o => o.length,
-_1873: (o, i) => o[i],
-_1874: f => f.dartFunction,
-_1875: l => arrayFromDartList(Int8Array, l),
-_1876: (data, length) => {
-          const jsBytes = new Uint8Array(length);
-          const getByte = dartInstance.exports.$uint8ListGet;
-          for (let i = 0; i < length; i++) {
-            jsBytes[i] = getByte(data, i);
-          }
-          return jsBytes;
-        },
-_1877: l => arrayFromDartList(Uint8ClampedArray, l),
-_1878: l => arrayFromDartList(Int16Array, l),
-_1879: l => arrayFromDartList(Uint16Array, l),
-_1880: l => arrayFromDartList(Int32Array, l),
-_1881: l => arrayFromDartList(Uint32Array, l),
-_1882: l => arrayFromDartList(Float32Array, l),
-_1883: l => arrayFromDartList(Float64Array, l),
-_1884: (data, length) => {
-          const read = dartInstance.exports.$byteDataGetUint8;
-          const view = new DataView(new ArrayBuffer(length));
-          for (let i = 0; i < length; i++) {
-              view.setUint8(i, read(data, i));
-          }
-          return view;
-        },
-_1885: l => arrayFromDartList(Array, l),
-_1886:       (s, length) => {
-        if (length == 0) return '';
+      _1313: () => new WeakMap(),
+      _1314: (map, o) => map.get(o),
+      _1315: (map, o, v) => map.set(o, v),
+      _1316: x0 => new WeakRef(x0),
+      _1317: x0 => x0.deref(),
+      _1324: () => globalThis.WeakRef,
+      _1328: s => JSON.stringify(s),
+      _1329: s => printToConsole(s),
+      _1330: (o, p, r) => o.replaceAll(p, () => r),
+      _1331: (o, p, r) => o.replace(p, () => r),
+      _1332: Function.prototype.call.bind(String.prototype.toLowerCase),
+      _1333: s => s.toUpperCase(),
+      _1334: s => s.trim(),
+      _1335: s => s.trimLeft(),
+      _1336: s => s.trimRight(),
+      _1337: (string, times) => string.repeat(times),
+      _1338: Function.prototype.call.bind(String.prototype.indexOf),
+      _1339: (s, p, i) => s.lastIndexOf(p, i),
+      _1340: (string, token) => string.split(token),
+      _1341: Object.is,
+      _1342: o => o instanceof Array,
+      _1343: (a, i) => a.push(i),
+      _1347: a => a.pop(),
+      _1348: (a, i) => a.splice(i, 1),
+      _1349: (a, s) => a.join(s),
+      _1350: (a, s, e) => a.slice(s, e),
+      _1353: a => a.length,
+      _1355: (a, i) => a[i],
+      _1356: (a, i, v) => a[i] = v,
+      _1358: o => {
+        if (o instanceof ArrayBuffer) return 0;
+        if (globalThis.SharedArrayBuffer !== undefined &&
+            o instanceof SharedArrayBuffer) {
+          return 1;
+        }
+        return 2;
+      },
+      _1359: (o, offsetInBytes, lengthInBytes) => {
+        var dst = new ArrayBuffer(lengthInBytes);
+        new Uint8Array(dst).set(new Uint8Array(o, offsetInBytes, lengthInBytes));
+        return new DataView(dst);
+      },
+      _1361: o => o instanceof Uint8Array,
+      _1362: (o, start, length) => new Uint8Array(o.buffer, o.byteOffset + start, length),
+      _1363: o => o instanceof Int8Array,
+      _1364: (o, start, length) => new Int8Array(o.buffer, o.byteOffset + start, length),
+      _1365: o => o instanceof Uint8ClampedArray,
+      _1366: (o, start, length) => new Uint8ClampedArray(o.buffer, o.byteOffset + start, length),
+      _1367: o => o instanceof Uint16Array,
+      _1368: (o, start, length) => new Uint16Array(o.buffer, o.byteOffset + start, length),
+      _1369: o => o instanceof Int16Array,
+      _1370: (o, start, length) => new Int16Array(o.buffer, o.byteOffset + start, length),
+      _1371: o => o instanceof Uint32Array,
+      _1372: (o, start, length) => new Uint32Array(o.buffer, o.byteOffset + start, length),
+      _1373: o => o instanceof Int32Array,
+      _1374: (o, start, length) => new Int32Array(o.buffer, o.byteOffset + start, length),
+      _1376: (o, start, length) => new BigInt64Array(o.buffer, o.byteOffset + start, length),
+      _1377: o => o instanceof Float32Array,
+      _1378: (o, start, length) => new Float32Array(o.buffer, o.byteOffset + start, length),
+      _1379: o => o instanceof Float64Array,
+      _1380: (o, start, length) => new Float64Array(o.buffer, o.byteOffset + start, length),
+      _1381: (t, s) => t.set(s),
+      _1383: (o) => new DataView(o.buffer, o.byteOffset, o.byteLength),
+      _1385: o => o.buffer,
+      _1386: o => o.byteOffset,
+      _1387: Function.prototype.call.bind(Object.getOwnPropertyDescriptor(DataView.prototype, 'byteLength').get),
+      _1388: (b, o) => new DataView(b, o),
+      _1389: (b, o, l) => new DataView(b, o, l),
+      _1390: Function.prototype.call.bind(DataView.prototype.getUint8),
+      _1391: Function.prototype.call.bind(DataView.prototype.setUint8),
+      _1392: Function.prototype.call.bind(DataView.prototype.getInt8),
+      _1393: Function.prototype.call.bind(DataView.prototype.setInt8),
+      _1394: Function.prototype.call.bind(DataView.prototype.getUint16),
+      _1395: Function.prototype.call.bind(DataView.prototype.setUint16),
+      _1396: Function.prototype.call.bind(DataView.prototype.getInt16),
+      _1397: Function.prototype.call.bind(DataView.prototype.setInt16),
+      _1398: Function.prototype.call.bind(DataView.prototype.getUint32),
+      _1399: Function.prototype.call.bind(DataView.prototype.setUint32),
+      _1400: Function.prototype.call.bind(DataView.prototype.getInt32),
+      _1401: Function.prototype.call.bind(DataView.prototype.setInt32),
+      _1402: Function.prototype.call.bind(DataView.prototype.getBigUint64),
+      _1404: Function.prototype.call.bind(DataView.prototype.getBigInt64),
+      _1405: Function.prototype.call.bind(DataView.prototype.setBigInt64),
+      _1406: Function.prototype.call.bind(DataView.prototype.getFloat32),
+      _1407: Function.prototype.call.bind(DataView.prototype.setFloat32),
+      _1408: Function.prototype.call.bind(DataView.prototype.getFloat64),
+      _1409: Function.prototype.call.bind(DataView.prototype.setFloat64),
+      _1422: (ms, c) =>
+      setTimeout(() => dartInstance.exports.$invokeCallback(c),ms),
+      _1423: (handle) => clearTimeout(handle),
+      _1424: (ms, c) =>
+      setInterval(() => dartInstance.exports.$invokeCallback(c), ms),
+      _1425: (handle) => clearInterval(handle),
+      _1426: (c) =>
+      queueMicrotask(() => dartInstance.exports.$invokeCallback(c)),
+      _1427: () => Date.now(),
+      _1432: o => Object.keys(o),
+      _1433: () => new AbortController(),
+      _1434: x0 => x0.abort(),
+      _1435: (x0,x1,x2,x3,x4,x5) => ({method: x0,headers: x1,body: x2,credentials: x3,redirect: x4,signal: x5}),
+      _1436: (x0,x1) => globalThis.fetch(x0,x1),
+      _1437: (x0,x1) => x0.get(x1),
+      _1438: f => finalizeWrapper(f, function(x0,x1,x2) { return dartInstance.exports._1438(f,arguments.length,x0,x1,x2) }),
+      _1439: (x0,x1) => x0.forEach(x1),
+      _1440: x0 => x0.getReader(),
+      _1441: x0 => x0.cancel(),
+      _1442: x0 => x0.read(),
+      _1460: (x0,x1) => x0.key(x1),
+      _1461: x0 => ({cache: x0}),
+      _1462: (x0,x1,x2) => x0.fetch(x1,x2),
+      _1463: x0 => x0.text(),
+      _1464: x0 => x0.reload(),
+      _1475: (s, m) => {
+        try {
+          return new RegExp(s, m);
+        } catch (e) {
+          return String(e);
+        }
+      },
+      _1476: (x0,x1) => x0.exec(x1),
+      _1477: (x0,x1) => x0.test(x1),
+      _1478: x0 => x0.pop(),
+      _1480: o => o === undefined,
+      _1482: o => typeof o === 'function' && o[jsWrappedDartFunctionSymbol] === true,
+      _1484: o => {
+        const proto = Object.getPrototypeOf(o);
+        return proto === Object.prototype || proto === null;
+      },
+      _1485: o => o instanceof RegExp,
+      _1486: (l, r) => l === r,
+      _1487: o => o,
+      _1488: o => o,
+      _1489: o => o,
+      _1490: b => !!b,
+      _1491: o => o.length,
+      _1493: (o, i) => o[i],
+      _1494: f => f.dartFunction,
+      _1495: () => ({}),
+      _1496: () => [],
+      _1498: () => globalThis,
+      _1499: (constructor, args) => {
+        const factoryFunction = constructor.bind.apply(
+            constructor, [null, ...args]);
+        return new factoryFunction();
+      },
+      _1500: (o, p) => p in o,
+      _1501: (o, p) => o[p],
+      _1502: (o, p, v) => o[p] = v,
+      _1503: (o, m, a) => o[m].apply(o, a),
+      _1505: o => String(o),
+      _1506: (p, s, f) => p.then(s, (e) => f(e, e === undefined)),
+      _1507: o => {
+        if (o === undefined) return 1;
+        var type = typeof o;
+        if (type === 'boolean') return 2;
+        if (type === 'number') return 3;
+        if (type === 'string') return 4;
+        if (o instanceof Array) return 5;
+        if (ArrayBuffer.isView(o)) {
+          if (o instanceof Int8Array) return 6;
+          if (o instanceof Uint8Array) return 7;
+          if (o instanceof Uint8ClampedArray) return 8;
+          if (o instanceof Int16Array) return 9;
+          if (o instanceof Uint16Array) return 10;
+          if (o instanceof Int32Array) return 11;
+          if (o instanceof Uint32Array) return 12;
+          if (o instanceof Float32Array) return 13;
+          if (o instanceof Float64Array) return 14;
+          if (o instanceof DataView) return 15;
+        }
+        if (o instanceof ArrayBuffer) return 16;
+        // Feature check for `SharedArrayBuffer` before doing a type-check.
+        if (globalThis.SharedArrayBuffer !== undefined &&
+            o instanceof SharedArrayBuffer) {
+            return 17;
+        }
+        return 18;
+      },
+      _1508: o => [o],
+      _1509: (o0, o1) => [o0, o1],
+      _1510: (o0, o1, o2) => [o0, o1, o2],
+      _1511: (o0, o1, o2, o3) => [o0, o1, o2, o3],
+      _1512: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const getValue = dartInstance.exports.$wasmI8ArrayGet;
+        for (let i = 0; i < length; i++) {
+          jsArray[jsArrayOffset + i] = getValue(wasmArray, wasmArrayOffset + i);
+        }
+      },
+      _1513: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const setValue = dartInstance.exports.$wasmI8ArraySet;
+        for (let i = 0; i < length; i++) {
+          setValue(wasmArray, wasmArrayOffset + i, jsArray[jsArrayOffset + i]);
+        }
+      },
+      _1514: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const getValue = dartInstance.exports.$wasmI16ArrayGet;
+        for (let i = 0; i < length; i++) {
+          jsArray[jsArrayOffset + i] = getValue(wasmArray, wasmArrayOffset + i);
+        }
+      },
+      _1515: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const setValue = dartInstance.exports.$wasmI16ArraySet;
+        for (let i = 0; i < length; i++) {
+          setValue(wasmArray, wasmArrayOffset + i, jsArray[jsArrayOffset + i]);
+        }
+      },
+      _1516: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const getValue = dartInstance.exports.$wasmI32ArrayGet;
+        for (let i = 0; i < length; i++) {
+          jsArray[jsArrayOffset + i] = getValue(wasmArray, wasmArrayOffset + i);
+        }
+      },
+      _1517: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const setValue = dartInstance.exports.$wasmI32ArraySet;
+        for (let i = 0; i < length; i++) {
+          setValue(wasmArray, wasmArrayOffset + i, jsArray[jsArrayOffset + i]);
+        }
+      },
+      _1518: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const getValue = dartInstance.exports.$wasmF32ArrayGet;
+        for (let i = 0; i < length; i++) {
+          jsArray[jsArrayOffset + i] = getValue(wasmArray, wasmArrayOffset + i);
+        }
+      },
+      _1519: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const setValue = dartInstance.exports.$wasmF32ArraySet;
+        for (let i = 0; i < length; i++) {
+          setValue(wasmArray, wasmArrayOffset + i, jsArray[jsArrayOffset + i]);
+        }
+      },
+      _1520: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const getValue = dartInstance.exports.$wasmF64ArrayGet;
+        for (let i = 0; i < length; i++) {
+          jsArray[jsArrayOffset + i] = getValue(wasmArray, wasmArrayOffset + i);
+        }
+      },
+      _1521: (jsArray, jsArrayOffset, wasmArray, wasmArrayOffset, length) => {
+        const setValue = dartInstance.exports.$wasmF64ArraySet;
+        for (let i = 0; i < length; i++) {
+          setValue(wasmArray, wasmArrayOffset + i, jsArray[jsArrayOffset + i]);
+        }
+      },
+      _1522: x0 => new ArrayBuffer(x0),
+      _1523: s => {
+        if (/[[\]{}()*+?.\\^$|]/.test(s)) {
+            s = s.replace(/[[\]{}()*+?.\\^$|]/g, '\\$&');
+        }
+        return s;
+      },
+      _1525: x0 => x0.index,
+      _1526: x0 => x0.groups,
+      _1527: x0 => x0.flags,
+      _1528: x0 => x0.multiline,
+      _1529: x0 => x0.ignoreCase,
+      _1530: x0 => x0.unicode,
+      _1531: x0 => x0.dotAll,
+      _1532: (x0,x1) => { x0.lastIndex = x1 },
+      _1533: (o, p) => p in o,
+      _1534: (o, p) => o[p],
+      _1537: x0 => x0.random(),
+      _1540: () => globalThis.Math,
+      _1541: Function.prototype.call.bind(Number.prototype.toString),
+      _1542: Function.prototype.call.bind(BigInt.prototype.toString),
+      _1543: Function.prototype.call.bind(Number.prototype.toString),
+      _1544: (d, digits) => d.toFixed(digits),
+      _2320: x0 => x0.error,
+      _2321: x0 => x0.src,
+      _2322: (x0,x1) => { x0.src = x1 },
+      _2330: (x0,x1) => { x0.preload = x1 },
+      _2331: x0 => x0.buffered,
+      _2334: x0 => x0.currentTime,
+      _2335: (x0,x1) => { x0.currentTime = x1 },
+      _2336: x0 => x0.duration,
+      _2341: (x0,x1) => { x0.playbackRate = x1 },
+      _2354: (x0,x1) => { x0.volume = x1 },
+      _2371: x0 => x0.code,
+      _2446: x0 => x0.length,
+      _3419: () => globalThis.window,
+      _3462: x0 => x0.location,
+      _3745: x0 => x0.localStorage,
+      _4077: x0 => x0.length,
+      _6022: x0 => x0.signal,
+      _6096: () => globalThis.document,
+      _7861: x0 => x0.value,
+      _7863: x0 => x0.done,
+      _8564: x0 => x0.url,
+      _8566: x0 => x0.status,
+      _8567: x0 => x0.ok,
+      _8568: x0 => x0.statusText,
+      _8569: x0 => x0.headers,
+      _8570: x0 => x0.body,
+      _12198: x0 => x0.name,
 
-        const read = dartInstance.exports.$stringRead1;
+    };
+
+    const baseImports = {
+      dart2wasm: dart2wasm,
+      Math: Math,
+      Date: Date,
+      Object: Object,
+      Array: Array,
+      Reflect: Reflect,
+      S: new Proxy({}, { get(_, prop) { return prop; } }),
+
+    };
+
+    const jsStringPolyfill = {
+      "charCodeAt": (s, i) => s.charCodeAt(i),
+      "compare": (s1, s2) => {
+        if (s1 < s2) return -1;
+        if (s1 > s2) return 1;
+        return 0;
+      },
+      "concat": (s1, s2) => s1 + s2,
+      "equals": (s1, s2) => s1 === s2,
+      "fromCharCode": (i) => String.fromCharCode(i),
+      "length": (s) => s.length,
+      "substring": (s, a, b) => s.substring(a, b),
+      "fromCharCodeArray": (a, start, end) => {
+        if (end <= start) return '';
+
+        const read = dartInstance.exports.$wasmI16ArrayGet;
         let result = '';
-        let index = 0;
-        const chunkLength = Math.min(length - index, 500);
+        let index = start;
+        const chunkLength = Math.min(end - index, 500);
         let array = new Array(chunkLength);
-        while (index < length) {
-          const newChunkLength = Math.min(length - index, 500);
+        while (index < end) {
+          const newChunkLength = Math.min(end - index, 500);
           for (let i = 0; i < newChunkLength; i++) {
-            array[i] = read(s, index++);
+            array[i] = read(a, index++);
           }
           if (newChunkLength < chunkLength) {
             array = array.slice(0, newChunkLength);
@@ -654,180 +805,41 @@ _1886:       (s, length) => {
           result += String.fromCharCode(...array);
         }
         return result;
-      }
-      ,
-_1887:     (s, length) => {
-      if (length == 0) return '';
+      },
+      "intoCharCodeArray": (s, a, start) => {
+        if (s === '') return 0;
 
-      const read = dartInstance.exports.$stringRead2;
-      let result = '';
-      let index = 0;
-      const chunkLength = Math.min(length - index, 500);
-      let array = new Array(chunkLength);
-      while (index < length) {
-        const newChunkLength = Math.min(length - index, 500);
-        for (let i = 0; i < newChunkLength; i++) {
-          array[i] = read(s, index++);
+        const write = dartInstance.exports.$wasmI16ArraySet;
+        for (var i = 0; i < s.length; ++i) {
+          write(a, start++, s.charCodeAt(i));
         }
-        if (newChunkLength < chunkLength) {
-          array = array.slice(0, newChunkLength);
-        }
-        result += String.fromCharCode(...array);
-      }
-      return result;
-    }
-    ,
-_1888:     (s) => {
-      let length = s.length;
-      let range = 0;
-      for (let i = 0; i < length; i++) {
-        range |= s.codePointAt(i);
-      }
-      const exports = dartInstance.exports;
-      if (range < 256) {
-        if (length <= 10) {
-          if (length == 1) {
-            return exports.$stringAllocate1_1(s.codePointAt(0));
-          }
-          if (length == 2) {
-            return exports.$stringAllocate1_2(s.codePointAt(0), s.codePointAt(1));
-          }
-          if (length == 3) {
-            return exports.$stringAllocate1_3(s.codePointAt(0), s.codePointAt(1), s.codePointAt(2));
-          }
-          if (length == 4) {
-            return exports.$stringAllocate1_4(s.codePointAt(0), s.codePointAt(1), s.codePointAt(2), s.codePointAt(3));
-          }
-          if (length == 5) {
-            return exports.$stringAllocate1_5(s.codePointAt(0), s.codePointAt(1), s.codePointAt(2), s.codePointAt(3), s.codePointAt(4));
-          }
-          if (length == 6) {
-            return exports.$stringAllocate1_6(s.codePointAt(0), s.codePointAt(1), s.codePointAt(2), s.codePointAt(3), s.codePointAt(4), s.codePointAt(5));
-          }
-          if (length == 7) {
-            return exports.$stringAllocate1_7(s.codePointAt(0), s.codePointAt(1), s.codePointAt(2), s.codePointAt(3), s.codePointAt(4), s.codePointAt(5), s.codePointAt(6));
-          }
-          if (length == 8) {
-            return exports.$stringAllocate1_8(s.codePointAt(0), s.codePointAt(1), s.codePointAt(2), s.codePointAt(3), s.codePointAt(4), s.codePointAt(5), s.codePointAt(6), s.codePointAt(7));
-          }
-          if (length == 9) {
-            return exports.$stringAllocate1_9(s.codePointAt(0), s.codePointAt(1), s.codePointAt(2), s.codePointAt(3), s.codePointAt(4), s.codePointAt(5), s.codePointAt(6), s.codePointAt(7), s.codePointAt(8));
-          }
-          if (length == 10) {
-            return exports.$stringAllocate1_10(s.codePointAt(0), s.codePointAt(1), s.codePointAt(2), s.codePointAt(3), s.codePointAt(4), s.codePointAt(5), s.codePointAt(6), s.codePointAt(7), s.codePointAt(8), s.codePointAt(9));
-          }
-        }
-        const dartString = exports.$stringAllocate1(length);
-        const write = exports.$stringWrite1;
-        for (let i = 0; i < length; i++) {
-          write(dartString, i, s.codePointAt(i));
-        }
-        return dartString;
-      } else {
-        const dartString = exports.$stringAllocate2(length);
-        const write = exports.$stringWrite2;
-        for (let i = 0; i < length; i++) {
-          write(dartString, i, s.charCodeAt(i));
-        }
-        return dartString;
-      }
-    }
-    ,
-_1889: () => ({}),
-_1890: () => [],
-_1891: l => new Array(l),
-_1892: () => globalThis,
-_1893: (constructor, args) => {
-      const factoryFunction = constructor.bind.apply(
-          constructor, [null, ...args]);
-      return new factoryFunction();
-    },
-_1894: (o, p) => p in o,
-_1895: (o, p) => o[p],
-_1896: (o, p, v) => o[p] = v,
-_1897: (o, m, a) => o[m].apply(o, a),
-_1899: o => String(o),
-_1900: (p, s, f) => p.then(s, f),
-_1901: s => {
-      if (/[[\]{}()*+?.\\^$|]/.test(s)) {
-          s = s.replace(/[[\]{}()*+?.\\^$|]/g, '\\$&');
-      }
-      return s;
-    },
-_1904: x0 => x0.index,
-_1905: x0 => x0.groups,
-_1906: x0 => x0.length,
-_1908: (x0,x1) => x0[x1],
-_1909: (x0,x1) => x0.exec(x1),
-_1911: x0 => x0.flags,
-_1912: x0 => x0.multiline,
-_1913: x0 => x0.ignoreCase,
-_1914: x0 => x0.unicode,
-_1915: x0 => x0.dotAll,
-_1916: (x0,x1) => x0.lastIndex = x1,
-_1918: (o, p) => o[p],
-_1996: (x0,x1) => x0.withCredentials = x1,
-_1999: x0 => x0.responseURL,
-_2000: x0 => x0.status,
-_2001: x0 => x0.statusText,
-_2002: (x0,x1) => x0.responseType = x1,
-_2004: x0 => x0.response,
-_2708: x0 => x0.error,
-_2709: (x0,x1) => x0.src = x1,
-_2710: x0 => x0.src,
-_2717: (x0,x1) => x0.preload = x1,
-_2719: x0 => x0.buffered,
-_2722: (x0,x1) => x0.currentTime = x1,
-_2723: x0 => x0.currentTime,
-_2724: x0 => x0.duration,
-_2728: (x0,x1) => x0.playbackRate = x1,
-_2741: (x0,x1) => x0.volume = x1,
-_2754: x0 => x0.code,
-_2826: x0 => x0.length,
-_3761: () => globalThis.window,
-_4100: x0 => x0.localStorage,
-_4541: x0 => x0.length,
-_8737: () => globalThis.document
+        return s.length;
+      },
+      "test": (s) => typeof s == "string",
     };
 
-    const baseImports = {
-        dart2wasm: dart2wasm,
 
+    
 
-        Math: Math,
-        Date: Date,
-        Object: Object,
-        Array: Array,
-        Reflect: Reflect,
-    };
-
-    const jsStringPolyfill = {
-        "charCodeAt": (s, i) => s.charCodeAt(i),
-        "compare": (s1, s2) => {
-            if (s1 < s2) return -1;
-            if (s1 > s2) return 1;
-            return 0;
-        },
-        "concat": (s1, s2) => s1 + s2,
-        "equals": (s1, s2) => s1 === s2,
-        "fromCharCode": (i) => String.fromCharCode(i),
-        "length": (s) => s.length,
-        "substring": (s, a, b) => s.substring(a, b),
-    };
-
-    dartInstance = await WebAssembly.instantiate(await modulePromise, {
-        ...baseImports,
-        ...(await importObjectPromise),
-        "wasm:js-string": jsStringPolyfill,
+    dartInstance = await WebAssembly.instantiate(this.module, {
+      ...baseImports,
+      ...additionalImports,
+      
+      "wasm:js-string": jsStringPolyfill,
     });
 
-    return dartInstance;
+    return new InstantiatedApp(this, dartInstance);
+  }
 }
 
-// Call the main function for the instantiated module
-// `moduleInstance` is the instantiated dart2wasm module
-// `args` are any arguments that should be passed into the main function.
-export const invoke = (moduleInstance, ...args) => {
-  moduleInstance.exports.$invokeMain(args);
-}
+class InstantiatedApp {
+  constructor(compiledApp, instantiatedModule) {
+    this.compiledApp = compiledApp;
+    this.instantiatedModule = instantiatedModule;
+  }
 
+  // Call the main function with the given arguments.
+  invokeMain(...args) {
+    this.instantiatedModule.exports.$invokeMain(args);
+  }
+}
